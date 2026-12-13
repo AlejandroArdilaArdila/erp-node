@@ -1,0 +1,30 @@
+.titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  mat-icon {
+    color: var(--mat-sys-primary);
+  }
+}
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: min(34rem, 80vw);
+  margin: 0;
+  padding: 0.5rem 0 0;
+  border: 0;
+}
+.solo-lectura {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+  mat-icon {
+    font-size: 1.1rem;
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}

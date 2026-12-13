@@ -11,7 +11,29 @@ describe('Menú', () => {
       permiso: 'informes.informes.ver_informe_resumen_ventas',
     });
     expect(new Set(informes.map((m) => m.seccion))).toEqual(
-      new Set(['Ventas', 'Inventario', 'Compras', 'Rentabilidad', 'Cartera']),
+      new Set([
+        'Ventas',
+        'Inventario',
+        'Compras',
+        'Rentabilidad',
+        'Cartera',
+        'Informes personalizados',
+      ]),
+    );
+  });
+
+  it('el Generador de informes va al final de Informes, en Informes personalizados', () => {
+    const informes = MENU.find((g) => g.titulo === 'Informes')!.modulos;
+    expect(informes[informes.length - 1]).toEqual({
+      clave: 'generador-informes',
+      titulo: 'Generador de informes',
+      icono: 'construction',
+      permiso: 'informes.informes.ver_consulta_dinamica',
+      dolibarr: 'INFORMES',
+      seccion: 'Informes personalizados',
+    });
+    expect(MODULOS.find((m) => m.clave === 'generador-informes')?.titulo).toBe(
+      'Generador de informes',
     );
   });
 
@@ -27,7 +49,10 @@ describe('Menú', () => {
   it('Nómina es un grupo propio: cada sección es una entrada con su permiso', () => {
     const nomina = MENU.find((g) => g.titulo === 'Nómina')!.modulos;
     expect(nomina.every((m) => m.clave === 'nomina' && m.consulta?.['vista'])).toBe(true);
-    expect(nomina[0]).toMatchObject({ consulta: { vista: 'liquidaciones' }, seccion: 'Liquidación' });
+    expect(nomina[0]).toMatchObject({
+      consulta: { vista: 'liquidaciones' },
+      seccion: 'Liquidación',
+    });
     const personas = MENU.find((g) => g.titulo === 'Personas')!.modulos;
     expect(personas.some((m) => m.clave === 'nomina')).toBe(false);
     const ruta = MODULOS.find((m) => m.clave === 'nomina')!;

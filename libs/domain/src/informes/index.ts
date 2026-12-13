@@ -8,6 +8,21 @@ export {
 export { InformesModule } from './informes.module.js';
 export { ConsultasDinamicasService } from './consultas-dinamicas.service.js';
 export {
+  type ColumnaGenerador,
+  type ConsultaDetalle,
+  type ConsultaListada,
+  GeneradorInformesService,
+  MAX_FILAS_GENERADOR,
+  type PlantillaListada,
+  type DatosEmpresaInforme,
+  type ResultadoGenerador,
+} from './generador/generador-informes.service.js';
+export { DiccionarioDatosService } from './generador/diccionario-datos.service.js';
+export { MenusInformesService } from './generador/menus-informes.service.js';
+export { ConsultaIaService } from './generador/consulta-ia.service.js';
+export type { SugerenciaDiccionario } from './generador/sugerir-diccionario.js';
+export type { RelacionBase, TablaBase } from './generador/generador-informes.repositorio.js';
+export {
   CLAVES_WIDGET,
   type ClaveWidget,
   NO_MIGRADOS,
@@ -121,6 +136,21 @@ export type {
 } from './edades/edades.repositorio.js';
 export { type OpcionesInformes, OpcionesInformesService } from './opciones-informes.service.js';
 export { MAX_FILAS_PDF, PdfInformesService } from './pdf/pdf-informes.service.js';
+export {
+  type FondoFormato,
+  FormatoPdfInformesService,
+  MAX_BYTES_IMAGEN_FORMATO,
+  MAX_FILAS_FORMATO_PDF,
+} from './generador/formato-pdf/formato-pdf.service.js';
+export {
+  CorreoInformeService,
+  MAX_CC_CORREO,
+  MAX_DESTINATARIOS_CORREO,
+} from './generador/correo-informe.service.js';
+export {
+  MAX_FILAS_REPORTE_IA,
+  ReporteIaService,
+} from './generador/reporte-ia/reporte-ia.service.js';
 // PDF de tabla con el encabezado de la empresa (también lo usan otros dominios: nómina).
 export {
   type EncabezadoEmpresaPdf,

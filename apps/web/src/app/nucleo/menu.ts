@@ -428,15 +428,25 @@ export const MENU: GrupoMenu[] = [
     titulo: 'Informes',
     icono: 'bar_chart',
     // Cada informe es una entrada, por área (los informes de /m/informes, con su permiso).
-    modulos: TODOS_INFORMES.map((d) => ({
-      clave: 'informes',
-      titulo: d.titulo,
-      icono: d.icono,
-      permiso: d.permiso,
-      dolibarr: 'INFORMES',
-      consulta: { informe: d.clave },
-      seccion: d.grupo,
-    })),
+    modulos: [
+      ...TODOS_INFORMES.map((d) => ({
+        clave: 'informes',
+        titulo: d.titulo,
+        icono: d.icono,
+        permiso: d.permiso,
+        dolibarr: 'INFORMES',
+        consulta: { informe: d.clave },
+        seccion: d.grupo,
+      })),
+      {
+        clave: 'generador-informes',
+        titulo: 'Generador de informes',
+        icono: 'construction',
+        permiso: 'informes.informes.ver_consulta_dinamica',
+        dolibarr: 'INFORMES',
+        seccion: 'Informes personalizados',
+      },
+    ],
   },
   {
     titulo: 'Administración',

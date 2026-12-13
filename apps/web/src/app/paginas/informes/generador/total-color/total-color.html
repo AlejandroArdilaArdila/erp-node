@@ -1,0 +1,135 @@
+<h2 mat-dialog-title class="titulo">
+  <mat-icon>calculate</mat-icon> Totalizar y color · {{ datos.titulo }}
+</h2>
+<mat-dialog-content>
+  <fieldset [disabled]="!datos.editable">
+    <mat-form-field class="totalizar" subscriptSizing="dynamic">
+      <mat-label>Totalizar</mat-label>
+      <mat-select
+        [value]="totalizar()"
+        (valueChange)="totalizar.set($event)"
+        [disabled]="!datos.editable"
+      >
+        <mat-option value="">Sin totalizar</mat-option>
+        <mat-option value="suma">Suma</mat-option>
+        <mat-option value="conteo">Conteo</mat-option>
+        <mat-option value="promedio">Promedio</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <p class="nota">
+      <mat-icon>info</mat-icon> Se muestra al pie de la grilla, del informe y del PDF.
+    </p>
+
+    <h3>Color según el valor</h3>
+    <p class="nota">
+      Puede agregar varias reglas; cada una compara el valor de la celda con un número o con otra
+      columna de la misma fila.
+    </p>
+    <ol class="reglas">
+      @for (r of reglas(); track $index; let i = $index) {
+        <li>
+          <select
+            [value]="r.operador"
+            (change)="cambiar(i, { operador: $any($event.target).value })"
+            aria-label="Condición"
+          >
+            @for (o of operadores; track o.valor) {
+              <option [value]="o.valor">{{ o.texto }}</option>
+            }
+          </select>
+          <select
+            [value]="r.compararCon"
+            (change)="cambiar(i, { compararCon: $any($event.target).value })"
+            aria-label="Comparar con"
+          >
+            <option value="valor">Valor fijo</option>
+            <option value="campo">Otra columna</option>
+          </select>
+          @if (r.compararCon === 'campo') {
+            <select
+              [value]="r.campoComparar ?? ''"
+              (change)="cambiar(i, { campoComparar: $any($event.target).value })"
+              aria-label="Columna"
+            >
+              <option value="">— columna —</option>
+              @for (c of datos.columnas; track c) {
+                <option [value]="c">{{ c }}</option>
+              }
+            </select>
+          } @else {
+            <input
+              type="number"
+              step="any"
+              placeholder="valor"
+              [value]="r.valor ?? ''"
+              (input)="cambiar(i, { valor: numero($any($event.target).value) })"
+              aria-label="Valor"
+            />
+          }
+          @if (r.operador === 'entre') {
+            <span class="y">y</span>
+            @if (r.compararCon === 'campo') {
+              <select
+                [value]="r.campoComparar2 ?? ''"
+                (change)="cambiar(i, { campoComparar2: $any($event.target).value })"
+                aria-label="Segunda columna"
+              >
+                <option value="">— columna —</option>
+                @for (c of datos.columnas; track c) {
+                  <option [value]="c">{{ c }}</option>
+                }
+              </select>
+            } @else {
+              <input
+                type="number"
+                step="any"
+                placeholder="valor"
+                [value]="r.valor2 ?? ''"
+                (input)="cambiar(i, { valor2: numero($any($event.target).value) })"
+                aria-label="Segundo valor"
+              />
+            }
+          }
+          <select
+            [value]="r.aplicaA"
+            (change)="cambiar(i, { aplicaA: $any($event.target).value })"
+            aria-label="Qué se pinta"
+          >
+            <option value="fondo">Fondo</option>
+            <option value="letra">Letra</option>
+            <option value="ambos">Ambos</option>
+          </select>
+          <input
+            type="color"
+            class="color"
+            [value]="r.color"
+            (input)="cambiar(i, { color: $any($event.target).value })"
+            aria-label="Color"
+          />
+          <button
+            mat-icon-button
+            type="button"
+            matTooltip="Quitar regla"
+            aria-label="Quitar regla"
+            (click)="quitar(i)"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </li>
+      } @empty {
+        <li class="vacio">Sin reglas todavía.</li>
+      }
+    </ol>
+    <button mat-stroked-button type="button" (click)="agregar()">
+      <mat-icon>add</mat-icon> Agregar regla
+    </button>
+  </fieldset>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancelar</button>
+  @if (datos.editable) {
+    <button mat-flat-button type="button" (click)="aceptar()">
+      <mat-icon>check</mat-icon> Aceptar
+    </button>
+  }
+</mat-dialog-actions>

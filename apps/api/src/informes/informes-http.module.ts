@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { InformesModule } from '@erp/domain/informes';
 import { DashboardsController } from './dashboards.controller.js';
+import { GeneradorInformesWebController } from './generador-informes-web.controller.js';
 import { InformesComprasWebController } from './informes-compras-web.controller.js';
 import { InformesEdadesWebController } from './informes-edades-web.controller.js';
 import { InformesOpcionesWebController } from './informes-opciones-web.controller.js';
@@ -26,6 +27,7 @@ import { TableroWebController } from './tablero-web.controller.js';
     InformesComprasWebController,
     InformesRentabilidadWebController,
     InformesOpcionesWebController,
+    GeneradorInformesWebController,
   ],
   providers: [LimiteSolicitudesGuard],
 })

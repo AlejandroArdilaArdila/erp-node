@@ -1,0 +1,24 @@
+textarea {
+  display: block;
+  box-sizing: border-box;
+  width: min(52rem, 85vw);
+  height: min(26rem, 55vh);
+  padding: 0.6rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.82rem;
+  resize: vertical;
+}
+.nota {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.espacio {
+  flex: 1;
+}

@@ -1,0 +1,35 @@
+<h2 mat-dialog-title>{{ d.titulo }}</h2>
+<mat-dialog-content>
+  @if (d.nota) {
+    <p class="nota"><mat-icon>info</mat-icon> {{ d.nota }}</p>
+  }
+  <textarea
+    spellcheck="false"
+    cdkFocusInitial
+    [readonly]="!d.editable"
+    [ngModel]="texto()"
+    (ngModelChange)="texto.set($event)"
+    [placeholder]="d.editable ? 'SELECT … FROM … WHERE …' : ''"
+    aria-label="SQL"
+  ></textarea>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @if (d.editable) {
+    <button mat-button type="button" (click)="pegar()">
+      <mat-icon>content_paste</mat-icon> Pegar
+    </button>
+  }
+  <button mat-button type="button" [disabled]="!texto().trim()" (click)="copiar()">
+    <mat-icon>{{ copiado() ? 'check' : 'content_copy' }}</mat-icon>
+    {{ copiado() ? 'Copiado' : 'Copiar' }}
+  </button>
+  <span class="espacio"></span>
+  <button mat-button type="button" mat-dialog-close>
+    {{ d.editable ? 'Cancelar' : 'Cerrar' }}
+  </button>
+  @if (d.editable) {
+    <button mat-flat-button type="button" [disabled]="!texto().trim()" (click)="aceptar()">
+      <mat-icon>check</mat-icon> Importar
+    </button>
+  }
+</mat-dialog-actions>

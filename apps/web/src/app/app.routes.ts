@@ -7,6 +7,10 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   informes: () => import('./paginas/informes/informes').then((m) => m.InformesPagina),
+  'generador-informes': () =>
+    import('./paginas/informes/generador/generador-informes/generador-informes').then(
+      (m) => m.GeneradorInformes,
+    ),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
   'facturas-proveedor': () =>

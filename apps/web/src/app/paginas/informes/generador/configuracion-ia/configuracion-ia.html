@@ -1,0 +1,385 @@
+<mat-tab-group
+  class="pestanas"
+  [selectedIndex]="1"
+  animationDuration="0"
+  mat-stretch-tabs="false"
+  (selectedIndexChange)="cambiarPestana($event)"
+>
+  <mat-tab>
+    <ng-template mat-tab-label><mat-icon>history</mat-icon> Historial</ng-template>
+    <div class="panel"><ng-content select="[historial]" /></div>
+  </mat-tab>
+
+  <!-- ── Reglas ── -->
+  <mat-tab>
+    <ng-template mat-tab-label><mat-icon>rule</mat-icon> Reglas</ng-template>
+    <div class="panel">
+      <p class="ayuda">
+        <mat-icon>info</mat-icon>
+        Reglas que la IA respeta siempre (p. ej. «Ordenar siempre por fecha descendente», «No usar
+        la columna status, usar fk_statut»). Son de todos los usuarios.
+      </p>
+      @if (gestor()) {
+        <div class="nueva">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>Nueva regla</mat-label>
+            <textarea matInput rows="2" maxlength="10000" [(ngModel)]="nuevaRegla"></textarea>
+          </mat-form-field>
+          <div class="acciones">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="!nuevaRegla.trim() || ocupado()"
+              (click)="agregarRegla()"
+            >
+              <mat-icon>add</mat-icon> Agregar regla
+            </button>
+            <button
+              mat-icon-button
+              type="button"
+              matTooltip="Recargar"
+              (click)="cargar('reglas', true)"
+            >
+              <mat-icon>refresh</mat-icon>
+            </button>
+            <button
+              mat-button
+              type="button"
+              matTooltip="Después de cambiar reglas o el diccionario, para no reusar respuestas viejas"
+              [disabled]="ocupado()"
+              (click)="limpiarCache()"
+            >
+              <mat-icon>delete_sweep</mat-icon> Vaciar caché
+            </button>
+          </div>
+        </div>
+      }
+      <ng-container *ngTemplateOutlet="buscador" />
+      <ul class="lista">
+        @for (r of reglasVisibles(); track r.id) {
+          <li [class.apagada]="!r.activo">
+            <mat-checkbox
+              [checked]="r.activo"
+              [disabled]="!gestor() || ocupado()"
+              [matTooltip]="r.activo ? 'Activa: se envía a la IA' : 'Inactiva'"
+              (change)="guardarRegla(r, { activo: $event.checked })"
+            />
+            @if (editandoRegla() === r.id) {
+              <div class="edicion">
+                <textarea class="texto" rows="6" [(ngModel)]="textoRegla"></textarea>
+                <div class="acciones">
+                  <button mat-button type="button" (click)="editandoRegla.set(null)">
+                    Cancelar
+                  </button>
+                  <button
+                    mat-flat-button
+                    type="button"
+                    [disabled]="!textoRegla.trim() || ocupado()"
+                    (click)="guardarRegla(r, { texto: textoRegla })"
+                  >
+                    Guardar
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <p class="texto-regla">{{ r.texto }}</p>
+            }
+            @if (gestor() && editandoRegla() !== r.id) {
+              <span class="botones">
+                <button mat-icon-button type="button" matTooltip="Editar" (click)="editarRegla(r)">
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Eliminar"
+                  (click)="eliminarRegla(r)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </span>
+            }
+          </li>
+        } @empty {
+          <li class="vacio">{{ cargando() === 'reglas' ? 'Cargando…' : 'Sin reglas.' }}</li>
+        }
+      </ul>
+    </div>
+  </mat-tab>
+
+  <!-- ── Ejemplos ── -->
+  <mat-tab>
+    <ng-template mat-tab-label><mat-icon>star</mat-icon> Ejemplos</ng-template>
+    <div class="panel">
+      <p class="ayuda">
+        <mat-icon>info</mat-icon>
+        Consultas correctas de esta base: la IA recibe las que se parecen al pedido (por etiquetas y
+        palabras) y sigue su estilo.
+      </p>
+      @if (gestor() && editandoEjemplo() === null) {
+        <div class="acciones">
+          <button mat-flat-button type="button" (click)="nuevoEjemplo()">
+            <mat-icon>add</mat-icon> Nuevo ejemplo
+          </button>
+          <button
+            mat-icon-button
+            type="button"
+            matTooltip="Recargar"
+            (click)="cargar('ejemplos', true)"
+          >
+            <mat-icon>refresh</mat-icon>
+          </button>
+        </div>
+      }
+      @if (editandoEjemplo() !== null) {
+        <form class="formulario" (ngSubmit)="guardarEjemplo()">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>Pedido</mat-label>
+            <textarea
+              matInput
+              name="pedido"
+              rows="2"
+              maxlength="2000"
+              required
+              [(ngModel)]="ejemplo.pedido"
+            ></textarea>
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>SQL correcto (SELECT)</mat-label>
+            <textarea
+              matInput
+              class="codigo"
+              name="sql"
+              rows="6"
+              maxlength="20000"
+              required
+              [(ngModel)]="ejemplo.sql"
+            ></textarea>
+          </mat-form-field>
+          <div class="fila">
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Descripción</mat-label>
+              <input
+                matInput
+                name="descripcion"
+                maxlength="500"
+                [(ngModel)]="ejemplo.descripcion"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Etiquetas</mat-label>
+              <input
+                matInput
+                name="etiquetas"
+                maxlength="500"
+                placeholder="ventas, clientes"
+                [(ngModel)]="ejemplo.etiquetas"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic" class="corto">
+              <mat-label>Orden</mat-label>
+              <input matInput name="orden" type="number" [(ngModel)]="ejemplo.orden" />
+            </mat-form-field>
+            <mat-checkbox name="activo" [(ngModel)]="ejemplo.activo">Activo</mat-checkbox>
+          </div>
+          <div class="acciones">
+            <button mat-button type="button" (click)="editandoEjemplo.set(null)">Cancelar</button>
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="!ejemplo.pedido.trim() || !ejemplo.sql.trim() || ocupado()"
+            >
+              Guardar
+            </button>
+          </div>
+        </form>
+      }
+      <ng-container *ngTemplateOutlet="buscador" />
+      <ul class="lista">
+        @for (e of ejemplosVisibles(); track e.id) {
+          <li [class.apagada]="!e.activo">
+            <mat-checkbox
+              [checked]="e.activo"
+              [disabled]="!gestor() || ocupado()"
+              (change)="activarEjemplo(e, $event.checked)"
+            />
+            <div class="contenido">
+              <strong>{{ e.pedido }}</strong>
+              @if (e.descripcion) {
+                <span class="secundario">{{ e.descripcion }}</span>
+              }
+              @if (e.etiquetas) {
+                <span class="etiquetas">{{ e.etiquetas }}</span>
+              }
+              <pre>{{ e.sql }}</pre>
+            </div>
+            @if (gestor()) {
+              <span class="botones">
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Editar"
+                  (click)="editarEjemplo(e)"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Eliminar"
+                  (click)="eliminarEjemplo(e)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </span>
+            }
+          </li>
+        } @empty {
+          <li class="vacio">{{ cargando() === 'ejemplos' ? 'Cargando…' : 'Sin ejemplos.' }}</li>
+        }
+      </ul>
+    </div>
+  </mat-tab>
+
+  <!-- ── Relaciones ── -->
+  <mat-tab>
+    <ng-template mat-tab-label><mat-icon>hub</mat-icon> Relaciones</ng-template>
+    <div class="panel">
+      <p class="ayuda">
+        <mat-icon>info</mat-icon>
+        JOIN correctos entre tablas: la IA los usa en lugar de inventarlos. El generador también los
+        sugiere al unir tablas.
+      </p>
+      @if (gestor() && editandoRelacion() === null) {
+        <div class="acciones">
+          <button mat-flat-button type="button" (click)="nuevaRelacion()">
+            <mat-icon>add</mat-icon> Nueva relación
+          </button>
+          <button
+            mat-icon-button
+            type="button"
+            matTooltip="Recargar"
+            (click)="cargar('relaciones', true)"
+          >
+            <mat-icon>refresh</mat-icon>
+          </button>
+        </div>
+      }
+      @if (editandoRelacion() !== null) {
+        <form class="formulario" (ngSubmit)="guardarRelacion()">
+          <datalist id="erp-ia-tablas">
+            @for (t of tablas(); track t) {
+              <option [value]="t"></option>
+            }
+          </datalist>
+          <div class="fila">
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Tabla A</mat-label>
+              <input
+                matInput
+                name="tablaA"
+                list="erp-ia-tablas"
+                required
+                [(ngModel)]="relacion.tablaA"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Campo A</mat-label>
+              <input matInput name="campoA" required [(ngModel)]="relacion.campoA" />
+            </mat-form-field>
+            <span class="igual">=</span>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Tabla B</mat-label>
+              <input
+                matInput
+                name="tablaB"
+                list="erp-ia-tablas"
+                required
+                [(ngModel)]="relacion.tablaB"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Campo B</mat-label>
+              <input matInput name="campoB" required [(ngModel)]="relacion.campoB" />
+            </mat-form-field>
+          </div>
+          <div class="fila">
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>Descripción</mat-label>
+              <input
+                matInput
+                name="descripcion"
+                maxlength="500"
+                [(ngModel)]="relacion.descripcion"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic" class="corto">
+              <mat-label>Orden</mat-label>
+              <input matInput name="orden" type="number" [(ngModel)]="relacion.orden" />
+            </mat-form-field>
+            <mat-checkbox name="activo" [(ngModel)]="relacion.activo">Activa</mat-checkbox>
+          </div>
+          <div class="acciones">
+            <button mat-button type="button" (click)="editandoRelacion.set(null)">Cancelar</button>
+            <button mat-flat-button type="submit" [disabled]="ocupado()">Guardar</button>
+          </div>
+        </form>
+      }
+      <ng-container *ngTemplateOutlet="buscador" />
+      <ul class="lista">
+        @for (r of relacionesVisibles(); track r.id) {
+          <li [class.apagada]="!r.activo">
+            <mat-checkbox
+              [checked]="r.activo"
+              [disabled]="!gestor() || ocupado()"
+              (change)="activarRelacion(r, $event.checked)"
+            />
+            <div class="contenido">
+              <code>{{ r.tablaA }}.{{ r.campoA }} = {{ r.tablaB }}.{{ r.campoB }}</code>
+              @if (r.descripcion) {
+                <span class="secundario">{{ r.descripcion }}</span>
+              }
+            </div>
+            @if (gestor()) {
+              <span class="botones">
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Editar"
+                  (click)="editarRelacion(r)"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Eliminar"
+                  (click)="eliminarRelacion(r)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </span>
+            }
+          </li>
+        } @empty {
+          <li class="vacio">{{ cargando() === 'relaciones' ? 'Cargando…' : 'Sin relaciones.' }}</li>
+        }
+      </ul>
+    </div>
+  </mat-tab>
+</mat-tab-group>
+
+<ng-template #buscador>
+  <mat-form-field class="buscar" subscriptSizing="dynamic">
+    <mat-icon matPrefix>search</mat-icon>
+    <input
+      matInput
+      placeholder="Buscar"
+      [ngModel]="buscar()"
+      (ngModelChange)="buscar.set($event)"
+    />
+  </mat-form-field>
+  @if (!gestor()) {
+    <p class="solo-lectura"><mat-icon>lock</mat-icon> Solo lectura: lo cambia un administrador.</p>
+  }
+</ng-template>

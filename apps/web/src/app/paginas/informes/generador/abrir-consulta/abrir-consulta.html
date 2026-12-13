@@ -1,0 +1,117 @@
+<h2 mat-dialog-title>Consultas guardadas</h2>
+<mat-dialog-content>
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  <erp-barra-filtros-rapidos [filtros]="filtros" [opciones]="rapidas" campoFecha="modificada" />
+  <div class="contenedor-grilla" [class.cargando]="cargando()">
+    <ejs-grid
+      #grilla
+      erpVistaGrilla="generador-consultas"
+      #vista="vistaGrilla"
+      [dataSource]="filas()"
+      locale="es"
+      height="100%"
+      [allowSorting]="true"
+      [allowFiltering]="true"
+      [filterSettings]="{
+        type: 'FilterBar',
+        showFilterBarOperator: false,
+        showFilterBarStatus: false,
+      }"
+      [allowResizing]="true"
+      [allowPaging]="true"
+      [pageSettings]="{ pageSize: 50 }"
+      gridLines="Both"
+      [enableHover]="true"
+      [urlFila]="sinVentana"
+      (clicFila)="abrirFila($event)"
+    >
+      <ng-template #toolbarTemplate>
+        <erp-barra-grilla
+          [vista]="vista"
+          [filtrosActivos]="filtros.filtros().size"
+          [exportable]="false"
+          [ocupado]="cargando()"
+          (recargar)="cargar()"
+          (quitarFiltros)="filtros.limpiar()"
+        >
+          <span class="ayuda">Clic en una fila para abrirla</span>
+        </erp-barra-grilla>
+      </ng-template>
+      <e-columns>
+        <e-column field="nombre" headerText="Nombre" width="260" clipMode="EllipsisWithTooltip">
+          <ng-template #filterTemplate>
+            <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+          </ng-template>
+        </e-column>
+        <e-column
+          field="descripcion"
+          headerText="Descripción"
+          width="340"
+          clipMode="EllipsisWithTooltip"
+        >
+          <ng-template #filterTemplate>
+            <erp-filtro-columna campo="descripcion" tipo="texto" [filtros]="filtros" />
+          </ng-template>
+        </e-column>
+        <e-column field="tipoTexto" headerText="Tipo" width="120">
+          <ng-template #template let-f>
+            <span class="tipo" [class]="'tipo ' + f.tipo">{{ f.tipoTexto }}</span>
+          </ng-template>
+          <ng-template #filterTemplate>
+            <erp-filtro-columna
+              campo="tipo"
+              tipo="lista"
+              [opciones]="opcionesTipo"
+              [filtros]="filtros"
+            />
+          </ng-template>
+        </e-column>
+        <e-column field="autorTexto" headerText="Autor" width="160" clipMode="EllipsisWithTooltip">
+          <ng-template #filterTemplate>
+            <erp-filtro-columna campo="autorTexto" tipo="texto" [filtros]="filtros" />
+          </ng-template>
+        </e-column>
+        <e-column field="modificada" headerText="Modificada" width="150" textAlign="Right">
+          <ng-template #template let-f>{{ f.modificadaTexto }}</ng-template>
+          <ng-template #filterTemplate>
+            <erp-filtro-columna campo="modificada" tipo="fecha" [filtros]="filtros" />
+          </ng-template>
+        </e-column>
+        <e-column field="menuTexto" headerText="En el menú" width="140">
+          <ng-template #filterTemplate>
+            <erp-filtro-columna
+              campo="menuTexto"
+              tipo="lista"
+              [opciones]="opcionesMenu"
+              [filtros]="filtros"
+            />
+          </ng-template>
+        </e-column>
+        <e-column headerText="" width="70" [allowFiltering]="false" [allowSorting]="false">
+          <ng-template #template let-f>
+            @if (f.propia || admin()) {
+              <button
+                mat-icon-button
+                type="button"
+                class="eliminar"
+                [disabled]="f.conMenu"
+                [matTooltip]="
+                  f.conMenu ? 'Está en el menú: sáquela en «Organizar menús»' : 'Eliminar'
+                "
+                [attr.aria-label]="'Eliminar ' + f.nombre"
+                (click)="eliminar(f)"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            }
+          </ng-template>
+        </e-column>
+      </e-columns>
+    </ejs-grid>
+  </div>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cerrar</button>
+</mat-dialog-actions>

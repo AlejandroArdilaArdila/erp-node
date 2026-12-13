@@ -1,0 +1,148 @@
+<div class="encabezado">
+  <h3><mat-icon>view_week</mat-icon> Columnas del resultado</h3>
+  <span class="nota"
+    >Título, formato, alineación, ancho % y fijación: se aplican en la grilla, en el informe y en el
+    PDF.</span
+  >
+  <span class="espacio"></span>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="obteniendo()"
+    matTooltip="Lee las columnas y sus tipos sin ejecutar toda la consulta"
+    (click)="obtener.emit()"
+  >
+    <mat-icon [class.girando]="obteniendo()">sync</mat-icon> Obtener columnas
+  </button>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="!editable() || !columnas().length"
+    matTooltip="Los títulos vacíos toman el nombre de la columna"
+    (click)="titulosDesdeNombre.emit()"
+  >
+    <mat-icon>label</mat-icon> Título = nombre
+  </button>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="!editable() || !columnas().length"
+    matTooltip="Reparte el ancho en % según el tipo y el título de cada columna"
+    (click)="calcularAnchos.emit()"
+  >
+    <mat-icon>straighten</mat-icon> Calcular anchos
+  </button>
+</div>
+
+@if (columnas().length) {
+  <div class="tabla" role="table" aria-label="Columnas del resultado">
+    <div class="fila cabeza" role="row">
+      <span role="columnheader">Columna</span>
+      <span role="columnheader">Tipo</span>
+      <span role="columnheader">Título (encabezado)</span>
+      <span role="columnheader">Formato</span>
+      <span role="columnheader">Alineación</span>
+      <span role="columnheader">Ancho %</span>
+      <span role="columnheader">Fijar</span>
+      <span role="columnheader">Tipo de filtro</span>
+      <span role="columnheader">Total/Color</span>
+    </div>
+    @for (col of columnas(); track col.nombre) {
+      @let c = cfg(col.nombre);
+      <div class="fila" role="row">
+        <code class="nombre" [title]="col.nombre">{{ col.nombre }}</code>
+        <span
+          class="tipo"
+          [class]="'tipo ' + (col.tipo ?? 'na')"
+          [matTooltip]="
+            col.tipo
+              ? 'Tipo en la base: ' + etiquetaTipo(col.tipo)
+              : 'Use «Obtener columnas» para detectarlo'
+          "
+          >{{ etiquetaTipo(col.tipo) }}</span
+        >
+        <input
+          type="text"
+          placeholder="Título (encabezado)"
+          [value]="c.titulo"
+          [disabled]="!editable()"
+          (input)="cambiar(col.nombre, { titulo: $any($event.target).value })"
+          [attr.aria-label]="'Título de ' + col.nombre"
+        />
+        <select
+          [value]="c.formato"
+          [disabled]="!editable()"
+          (change)="cambiar(col.nombre, { formato: $any($event.target).value })"
+          [attr.aria-label]="'Formato de ' + col.nombre"
+        >
+          @for (f of formatos; track f.valor) {
+            <option [value]="f.valor" [selected]="f.valor === c.formato">{{ f.texto }}</option>
+          }
+        </select>
+        <select
+          [disabled]="!editable()"
+          (change)="cambiar(col.nombre, { alineacion: $any($event.target).value })"
+          [attr.aria-label]="'Alineación de ' + col.nombre"
+        >
+          <option value="" [selected]="!c.alineacion">—</option>
+          <option value="I" [selected]="c.alineacion === 'I'">Izquierda</option>
+          <option value="C" [selected]="c.alineacion === 'C'">Centro</option>
+          <option value="D" [selected]="c.alineacion === 'D'">Derecha</option>
+        </select>
+        <input
+          type="number"
+          min="1"
+          max="100"
+          placeholder="auto"
+          [value]="c.ancho || ''"
+          [disabled]="!editable()"
+          (input)="cambiarAncho(col.nombre, $any($event.target).value)"
+          [attr.aria-label]="'Ancho en % de ' + col.nombre"
+        />
+        <select
+          [disabled]="!editable()"
+          (change)="cambiar(col.nombre, { fija: $any($event.target).value })"
+          [attr.aria-label]="'Fijar ' + col.nombre"
+        >
+          <option value="" [selected]="!c.fija">—</option>
+          <option value="izquierda" [selected]="c.fija === 'izquierda'">Izquierda</option>
+          <option value="derecha" [selected]="c.fija === 'derecha'">Derecha</option>
+        </select>
+        <select
+          [disabled]="!editable()"
+          (change)="cambiar(col.nombre, { tipoFiltro: $any($event.target).value })"
+          [attr.aria-label]="'Tipo de filtro de ' + col.nombre"
+        >
+          <option value="" [selected]="!c.tipoFiltro">Automático</option>
+          <option value="texto" [selected]="c.tipoFiltro === 'texto'">Texto</option>
+          <option value="fecha" [selected]="c.tipoFiltro === 'fecha'">Fecha</option>
+          <option value="numero" [selected]="c.tipoFiltro === 'numero'">Número</option>
+          <option value="select" [selected]="c.tipoFiltro === 'select'">Lista</option>
+          <option value="multiselect" [selected]="c.tipoFiltro === 'multiselect'">
+            Lista múltiple
+          </option>
+          <option value="ninguno" [selected]="c.tipoFiltro === 'ninguno'">Sin filtro</option>
+        </select>
+        <button
+          mat-icon-button
+          type="button"
+          class="total-color"
+          [class.activo]="conTotalOColor(col.nombre)"
+          matTooltip="Totalizar y color condicional"
+          [attr.aria-label]="'Totalizar y color de ' + col.nombre"
+          (click)="totalColor(col.nombre)"
+        >
+          <mat-icon>calculate</mat-icon>
+        </button>
+      </div>
+    }
+  </div>
+  <p class="nota pie">
+    Use <strong>Obtener columnas</strong> para listarlas sin ejecutar. El título se sugiere del
+    diccionario cuando el nombre coincide con un campo conocido.
+  </p>
+} @else {
+  <p class="nota vacio">
+    Ejecute la consulta o use <strong>Obtener columnas</strong> para listar sus columnas.
+  </p>
+}

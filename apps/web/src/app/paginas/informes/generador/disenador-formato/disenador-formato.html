@@ -1,0 +1,662 @@
+<div class="cabecera-dialogo">
+  <h2 mat-dialog-title><mat-icon>design_services</mat-icon> Formato del PDF de esta consulta</h2>
+  <span class="espacio"></span>
+  @if (datos.editable) {
+    <button mat-stroked-button type="button" (click)="estandar()">
+      <mat-icon>auto_fix_high</mat-icon> Formato estándar
+    </button>
+  }
+  <button mat-icon-button type="button" aria-label="Cerrar" (click)="cerrar(false)">
+    <mat-icon>close</mat-icon>
+  </button>
+</div>
+
+<mat-dialog-content class="contenido">
+  <p class="ayuda">
+    Encabezado, Cuerpo y Pie son fijos: arrastre el borde entre zonas para cambiar su alto. Elija
+    una zona y agregue elementos (la tabla de resultados solo va en el Cuerpo). El encabezado, los
+    elementos del cuerpo y el pie se repiten en cada página.
+  </p>
+
+  <div class="disenador">
+    <!-- ── Panel de configuración ── -->
+    <aside class="panel">
+      <div class="fila">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Tamaño</mat-label>
+          <mat-select
+            [value]="f().pagina"
+            [disabled]="!datos.editable"
+            (selectionChange)="cambiar({ pagina: $event.value })"
+          >
+            <mat-option value="auto">Automático</mat-option>
+            <mat-option value="carta">Carta</mat-option>
+            <mat-option value="a4">A4</mat-option>
+            <mat-option value="oficio">Oficio</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Orientación</mat-label>
+          <mat-select
+            [value]="f().orientacion"
+            [disabled]="!datos.editable"
+            (selectionChange)="cambiar({ orientacion: $event.value })"
+          >
+            <mat-option value="auto">Automática</mat-option>
+            <mat-option value="vertical">Vertical</mat-option>
+            <mat-option value="horizontal">Horizontal</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field subscriptSizing="dynamic" class="corto">
+          <mat-label>Margen (mm)</mat-label>
+          <input
+            matInput
+            type="number"
+            min="0"
+            max="50"
+            [disabled]="!datos.editable"
+            [ngModel]="f().margen"
+            (ngModelChange)="cambiar({ margen: numero($event, 10) })"
+          />
+        </mat-form-field>
+      </div>
+
+      @if (datos.editable) {
+        <div class="agregar">
+          <span class="etiqueta">
+            Agregar a {{ regiones.find((r) => r.clave === region())?.titulo }}:
+          </span>
+          <div class="botones">
+            @for (t of tipos; track t.tipo) {
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="t.tipo === 'tabla' && (region() !== 'body' || hayTabla())"
+                [matTooltip]="
+                  t.tipo === 'tabla'
+                    ? hayTabla()
+                      ? 'El cuerpo ya tiene la tabla'
+                      : 'La tabla solo va en el Cuerpo'
+                    : ''
+                "
+                (click)="agregar(t.tipo)"
+              >
+                <mat-icon>{{ t.icono }}</mat-icon> {{ t.texto }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="variables">
+        <span class="etiqueta">Variables (clic para insertar en el texto o campo elegido):</span>
+        <div class="chips">
+          @for (v of variables; track v) {
+            <button type="button" class="chip" (click)="usarVariable(v)">{{ v }}</button>
+          }
+        </div>
+      </div>
+
+      <!-- Propiedades del elemento elegido -->
+      @if (seleccionado(); as s) {
+        <section class="propiedades" aria-label="Propiedades del elemento">
+          <header>
+            <mat-icon>{{ icono(s.el) }}</mat-icon>
+            <strong>{{ titulo(s.el) }}</strong>
+            <span class="espacio"></span>
+            @if (datos.editable) {
+              @if (s.el.tipo !== 'tabla') {
+                <button mat-icon-button type="button" matTooltip="Duplicar" (click)="duplicar()">
+                  <mat-icon>content_copy</mat-icon>
+                </button>
+              }
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Eliminar (Supr)"
+                (click)="eliminar(s.el.id)"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            }
+          </header>
+
+          <div class="fila medidas">
+            @for (k of ['x', 'y', 'w', 'h']; track k) {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{
+                  k === 'w' ? 'Ancho' : k === 'h' ? 'Alto' : k.toUpperCase()
+                }}</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  step="0.5"
+                  [disabled]="!datos.editable"
+                  [ngModel]="$any(s.el)[k]"
+                  (ngModelChange)="cambiarCampo(s.el.id, k, numero($event, 0))"
+                />
+              </mat-form-field>
+            }
+          </div>
+
+          @switch (s.el.tipo) {
+            @case ('texto') {
+              <mat-form-field subscriptSizing="dynamic" class="ancho">
+                <mat-label>Texto (admite $_variables)</mat-label>
+                <textarea
+                  matInput
+                  rows="3"
+                  [disabled]="!datos.editable"
+                  [ngModel]="s.el.texto"
+                  (ngModelChange)="cambiarEl(s.el.id, { texto: $event })"
+                ></textarea>
+              </mat-form-field>
+              <ng-container
+                *ngTemplateOutlet="letra; context: { $implicit: s.el, alineacion: true }"
+              />
+            }
+            @case ('campo') {
+              <mat-form-field subscriptSizing="dynamic" class="ancho">
+                <mat-label>Variable</mat-label>
+                <mat-select
+                  [value]="s.el.variable"
+                  [disabled]="!datos.editable"
+                  (selectionChange)="cambiarEl(s.el.id, { variable: $event.value })"
+                >
+                  @for (v of variables; track v) {
+                    <mat-option [value]="v">{{ v }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <ng-container *ngTemplateOutlet="letra; context: { $implicit: s.el }" />
+            }
+            @case ('imagen') {
+              @if (datos.editable) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="subiendo()"
+                  (click)="archivoImagen.click()"
+                >
+                  <mat-icon>upload</mat-icon> {{ s.el.archivo ? 'Cambiar imagen' : 'Subir imagen' }}
+                </button>
+                <input
+                  #archivoImagen
+                  type="file"
+                  hidden
+                  accept="image/png,image/jpeg"
+                  (change)="subir('imagen', $event)"
+                />
+              }
+              <mat-checkbox
+                [checked]="!!s.el.marcaAgua"
+                [disabled]="!datos.editable"
+                (change)="cambiarEl(s.el.id, { marcaAgua: $event.checked })"
+              >
+                Marca de agua (transparente)
+              </mat-checkbox>
+            }
+            @case ('linea') {
+              <div class="fila">
+                <mat-form-field subscriptSizing="dynamic" class="corto">
+                  <mat-label>Grosor (mm)</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="5"
+                    [disabled]="!datos.editable"
+                    [ngModel]="s.el.grosor"
+                    (ngModelChange)="cambiarEl(s.el.id, { grosor: numero($event, 0.3) })"
+                  />
+                </mat-form-field>
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>Trazo</mat-label>
+                  <mat-select
+                    [value]="s.el.estilo"
+                    [disabled]="!datos.editable"
+                    (selectionChange)="cambiarEl(s.el.id, { estilo: $event.value })"
+                  >
+                    <mat-option value="solido">Sólido</mat-option>
+                    <mat-option value="discontinuo">Discontinuo</mat-option>
+                    <mat-option value="punteado">Punteado</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            }
+            @case ('empresa') {
+              <div class="checks">
+                @for (
+                  c of [
+                    ['logo', 'Logo'],
+                    ['nombre', 'Nombre'],
+                    ['direccion', 'Dirección'],
+                    ['nit', 'NIT'],
+                    ['correo', 'Correo'],
+                  ];
+                  track c[0]
+                ) {
+                  <mat-checkbox
+                    [checked]="$any(s.el.header)[c[0]]"
+                    [disabled]="!datos.editable"
+                    (change)="cambiarEmpresa(s.el.id, $any(c[0]), $event.checked)"
+                  >
+                    {{ c[1] }}
+                  </mat-checkbox>
+                }
+              </div>
+            }
+            @case ('tabla') {
+              <span class="etiqueta">Columnas</span>
+              <div class="checks columnas">
+                @for (c of datos.columnas; track c) {
+                  <mat-checkbox
+                    [checked]="columnaMarcada(s.el, c)"
+                    [disabled]="!datos.editable"
+                    (change)="alternarColumna(s.el.id, c, $event.checked)"
+                  >
+                    {{ c }}
+                  </mat-checkbox>
+                }
+              </div>
+              <div class="colores">
+                @for (
+                  c of [
+                    ['colorHeaderBg', 'Fondo títulos'],
+                    ['colorHeaderTxt', 'Letra títulos'],
+                    ['colorFilaAlt', 'Fila alterna'],
+                    ['colorBorde', 'Borde'],
+                  ];
+                  track c[0]
+                ) {
+                  <label>
+                    <input
+                      type="color"
+                      [disabled]="!datos.editable"
+                      [ngModel]="$any(s.el)[c[0]]"
+                      (ngModelChange)="cambiarCampo(s.el.id, c[0], $event)"
+                    />
+                    {{ c[1] }}
+                  </label>
+                }
+              </div>
+              <div class="fila">
+                <mat-form-field subscriptSizing="dynamic" class="corto">
+                  <mat-label>Borde (mm)</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="2"
+                    [disabled]="!datos.editable"
+                    [ngModel]="s.el.grosorBorde"
+                    (ngModelChange)="cambiarEl(s.el.id, { grosorBorde: numero($event, 0.2) })"
+                  />
+                </mat-form-field>
+                <mat-form-field subscriptSizing="dynamic" class="corto">
+                  <mat-label>Letra filas</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="4"
+                    max="20"
+                    placeholder="Auto"
+                    [disabled]="!datos.editable"
+                    [ngModel]="s.el.fontSize"
+                    (ngModelChange)="
+                      cambiarEl(s.el.id, {
+                        fontSize: $event === '' || $event === null ? null : numero($event, 8),
+                      })
+                    "
+                  />
+                </mat-form-field>
+                <mat-form-field subscriptSizing="dynamic" class="corto">
+                  <mat-label>Letra títulos</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="5"
+                    max="20"
+                    placeholder="Auto"
+                    [disabled]="!datos.editable"
+                    [ngModel]="s.el.fontSizeHeader"
+                    (ngModelChange)="
+                      cambiarEl(s.el.id, {
+                        fontSizeHeader: $event === '' || $event === null ? null : numero($event, 9),
+                      })
+                    "
+                  />
+                </mat-form-field>
+              </div>
+            }
+          }
+        </section>
+      }
+
+      <!-- Fondo de página -->
+      <section class="fondo" aria-label="Fondo de página">
+        <span class="etiqueta"><mat-icon>wallpaper</mat-icon> Fondo de página</span>
+        <div class="fondos">
+          <button
+            type="button"
+            class="miniatura ninguno"
+            [class.activo]="f().fondoModo === '' || !f().fondoPrimera"
+            [disabled]="!datos.editable"
+            (click)="elegirFondo('')"
+          >
+            <mat-icon>block</mat-icon>
+            <span>Ninguno</span>
+          </button>
+          @for (o of fondos(); track o.valor) {
+            <button
+              type="button"
+              class="miniatura"
+              [class.activo]="f().fondoModo !== '' && f().fondoPrimera === o.valor"
+              [disabled]="!datos.editable"
+              (click)="elegirFondo(o.valor)"
+            >
+              <img [src]="o.imagen" alt="" />
+              <span>{{ o.nombre }}</span>
+            </button>
+          }
+        </div>
+        @if (datos.editable) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="subiendo()"
+            (click)="archivoFondo.click()"
+          >
+            <mat-icon>upload</mat-icon> Subir fondo (PNG)
+          </button>
+          <input
+            #archivoFondo
+            type="file"
+            hidden
+            accept="image/png"
+            (change)="subir('fondo', $event)"
+          />
+        }
+        <mat-form-field subscriptSizing="dynamic" class="ancho">
+          <mat-label>Aplica a</mat-label>
+          <mat-select
+            [value]="f().fondoModo"
+            [disabled]="!datos.editable || !f().fondoPrimera"
+            (selectionChange)="cambiar({ fondoModo: $event.value })"
+          >
+            <mat-option value="">Sin fondo</mat-option>
+            <mat-option value="todas">Todas las páginas</mat-option>
+            <mat-option value="primera">La primera (y otro en las demás)</mat-option>
+            <mat-option value="ultima">Solo la última</mat-option>
+          </mat-select>
+        </mat-form-field>
+        @if (f().fondoModo === 'primera') {
+          <span class="etiqueta">Fondo de las demás páginas</span>
+          <div class="fondos">
+            <button
+              type="button"
+              class="miniatura ninguno"
+              [class.activo]="!f().fondoResto"
+              [disabled]="!datos.editable"
+              (click)="elegirFondo('', true)"
+            >
+              <mat-icon>block</mat-icon>
+              <span>Ninguno</span>
+            </button>
+            @for (o of fondos(); track o.valor) {
+              <button
+                type="button"
+                class="miniatura"
+                [class.activo]="f().fondoResto === o.valor"
+                [disabled]="!datos.editable"
+                (click)="elegirFondo(o.valor, true)"
+              >
+                <img [src]="o.imagen" alt="" />
+                <span>{{ o.nombre }}</span>
+              </button>
+            }
+          </div>
+        }
+      </section>
+    </aside>
+
+    <!-- ── Lienzo ── -->
+    <div class="zona-lienzo">
+      <div
+        class="hoja"
+        [style.width.px]="hoja().ancho * escala()"
+        [style.height.px]="hoja().alto * escala()"
+        [style.background-image]="fondoPrimeraUrl() ? 'url(' + fondoPrimeraUrl() + ')' : null"
+        (pointermove)="mover($event)"
+        (pointerup)="soltar()"
+        (pointercancel)="soltar()"
+      >
+        <div
+          class="guia-margen"
+          [style.left.px]="f().margen * escala()"
+          [style.top.px]="f().margen * escala()"
+          [style.width.px]="anchoUtil() * escala()"
+          [style.height.px]="(hoja().alto - 2 * f().margen) * escala()"
+        ></div>
+
+        @for (r of regiones; track r.clave) {
+          <div
+            class="region"
+            [class.activa]="region() === r.clave"
+            [style.left.px]="f().margen * escala()"
+            [style.top.px]="cajas()[r.clave].top * escala()"
+            [style.width.px]="anchoUtil() * escala()"
+            [style.height.px]="cajas()[r.clave].alto * escala()"
+            (pointerdown)="elegir(r.clave, null)"
+          >
+            <span class="nombre-region">{{ r.titulo }}</span>
+            @for (e of f().regiones[r.clave].elementos; track e.id) {
+              <div
+                class="elemento"
+                [class.elegido]="sel() === e.id"
+                [style.left.px]="e.x * escala()"
+                [style.top.px]="e.y * escala()"
+                [style.width.px]="e.w * escala()"
+                [style.height.px]="e.h * escala()"
+                (pointerdown)="iniciar($event, 'mover', r.clave, e)"
+                (click)="$event.stopPropagation()"
+              >
+                @switch (e.tipo) {
+                  @case ('texto') {
+                    <div
+                      class="texto"
+                      [style.font-size.px]="px(e.fontSize)"
+                      [style.font-weight]="e.bold ? 700 : 400"
+                      [style.font-style]="e.italic ? 'italic' : 'normal'"
+                      [style.text-align]="
+                        e.align === 'C' ? 'center' : e.align === 'R' ? 'right' : 'left'
+                      "
+                    >
+                      {{ e.texto || '(texto vacío)' }}
+                    </div>
+                  }
+                  @case ('campo') {
+                    <div
+                      class="texto campo"
+                      [style.font-size.px]="px(e.fontSize)"
+                      [style.font-weight]="e.bold ? 700 : 400"
+                      [style.font-style]="e.italic ? 'italic' : 'normal'"
+                    >
+                      {{ e.variable || '(elija la variable)' }}
+                    </div>
+                  }
+                  @case ('imagen') {
+                    @if (e.archivo && urls()[e.archivo]) {
+                      <img
+                        class="imagen"
+                        [src]="urls()[e.archivo]"
+                        alt=""
+                        [style.opacity]="e.marcaAgua ? 0.15 : 1"
+                        draggable="false"
+                      />
+                    } @else {
+                      <div class="vacio-el">
+                        <mat-icon>image</mat-icon>
+                        {{ e.archivo ? 'No disponible' : 'Sin imagen' }}
+                      </div>
+                    }
+                  }
+                  @case ('linea') {
+                    <div
+                      class="linea"
+                      [style.border-top-width.px]="Math.max(1, (e.grosor ?? 0.3) * escala())"
+                      [style.border-top-style]="
+                        e.estilo === 'discontinuo'
+                          ? 'dashed'
+                          : e.estilo === 'punteado'
+                            ? 'dotted'
+                            : 'solid'
+                      "
+                    ></div>
+                  }
+                  @case ('empresa') {
+                    <div class="empresa">
+                      @if (e.header?.logo) {
+                        <div class="logo" [style.width.px]="28 * escala()">Logo</div>
+                      }
+                      <div class="lineas">
+                        @for (t of lineasEmpresa(e); track $index) {
+                          <div
+                            [class.nombre]="$index === 0"
+                            [style.font-size.px]="px($index === 0 ? 10 : 8)"
+                          >
+                            {{ t }}
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                  @case ('tabla') {
+                    <table class="tabla" [style.font-size.px]="px(e.fontSize ?? 8)">
+                      <tr [style.background]="e.colorHeaderBg" [style.color]="e.colorHeaderTxt">
+                        @for (c of columnasTabla(e); track c) {
+                          <th [style.border-color]="e.colorBorde">{{ c }}</th>
+                        }
+                      </tr>
+                      @for (n of [0, 1, 2, 3]; track n) {
+                        <tr [style.background]="n % 2 ? e.colorFilaAlt : '#fff'">
+                          @for (c of columnasTabla(e); track c) {
+                            <td [style.border-color]="e.colorBorde">…</td>
+                          }
+                        </tr>
+                      }
+                    </table>
+                  }
+                }
+                @if (datos.editable) {
+                  <span
+                    class="tirador"
+                    (pointerdown)="iniciar($event, 'tamano', r.clave, e)"
+                  ></span>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        @if (datos.editable) {
+          <div
+            class="borde-region"
+            matTooltip="Arrastre para cambiar el alto del encabezado"
+            [style.left.px]="f().margen * escala()"
+            [style.width.px]="anchoUtil() * escala()"
+            [style.top.px]="cajas().body.top * escala() - 3"
+            (pointerdown)="iniciar($event, 'borde', 'header', null)"
+          ></div>
+          <div
+            class="borde-region"
+            matTooltip="Arrastre para cambiar el alto del pie"
+            [style.left.px]="f().margen * escala()"
+            [style.width.px]="anchoUtil() * escala()"
+            [style.top.px]="cajas().footer.top * escala() - 3"
+            (pointerdown)="iniciar($event, 'borde', 'footer', null)"
+          ></div>
+        }
+      </div>
+
+      <div class="lista">
+        @for (r of regiones; track r.clave) {
+          <div class="grupo">
+            <span class="titulo-grupo" (click)="elegir(r.clave, null)">
+              {{ r.titulo }}
+              @if (r.clave !== 'body') {
+                <small>({{ f().regiones[r.clave].alto }} mm)</small>
+              }
+            </span>
+            @for (e of f().regiones[r.clave].elementos; track e.id) {
+              <button
+                type="button"
+                class="item"
+                [class.elegido]="sel() === e.id"
+                (click)="elegir(r.clave, e.id)"
+              >
+                <mat-icon>{{ icono(e) }}</mat-icon> {{ titulo(e) }}
+              </button>
+            } @empty {
+              <span class="sin">Sin elementos</span>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" (click)="cerrar(false)">
+    {{ datos.editable ? 'Guardar en la consulta' : 'Cerrar' }}
+  </button>
+  <button mat-flat-button type="button" (click)="cerrar(true)">
+    <mat-icon>picture_as_pdf</mat-icon> Generar PDF
+  </button>
+</mat-dialog-actions>
+
+<ng-template #letra let-e let-alineacion="alineacion">
+  <div class="fila">
+    <mat-form-field subscriptSizing="dynamic" class="corto">
+      <mat-label>Letra (pt)</mat-label>
+      <input
+        matInput
+        type="number"
+        min="6"
+        max="36"
+        [disabled]="!datos.editable"
+        [ngModel]="e.fontSize"
+        (ngModelChange)="cambiarEl(e.id, { fontSize: numero($event, 10) })"
+      />
+    </mat-form-field>
+    @if (alineacion) {
+      <mat-button-toggle-group
+        hideSingleSelectionIndicator
+        [value]="e.align"
+        [disabled]="!datos.editable"
+        (change)="cambiarEl(e.id, { align: $event.value })"
+        aria-label="Alineación"
+      >
+        <mat-button-toggle value="L"><mat-icon>format_align_left</mat-icon></mat-button-toggle>
+        <mat-button-toggle value="C"><mat-icon>format_align_center</mat-icon></mat-button-toggle>
+        <mat-button-toggle value="R"><mat-icon>format_align_right</mat-icon></mat-button-toggle>
+      </mat-button-toggle-group>
+    }
+    <mat-button-toggle-group
+      multiple
+      hideMultipleSelectionIndicator
+      [value]="[e.bold ? 'b' : '', e.italic ? 'i' : '']"
+      [disabled]="!datos.editable"
+      (change)="
+        cambiarEl(e.id, { bold: $event.value.includes('b'), italic: $event.value.includes('i') })
+      "
+      aria-label="Estilo de letra"
+    >
+      <mat-button-toggle value="b"><mat-icon>format_bold</mat-icon></mat-button-toggle>
+      <mat-button-toggle value="i"><mat-icon>format_italic</mat-icon></mat-button-toggle>
+    </mat-button-toggle-group>
+  </div>
+</ng-template>

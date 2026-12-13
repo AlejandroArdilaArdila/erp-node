@@ -1,0 +1,76 @@
+.titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.totalizar {
+  width: 16rem;
+}
+h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+.nota {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0;
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+  mat-icon {
+    font-size: 1.1rem;
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}
+.reglas {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.35rem 0.4rem;
+    border-radius: 0.4rem;
+  }
+  li:nth-child(even):not(.vacio) {
+    background: color-mix(in srgb, var(--mat-sys-primary) 4%, var(--mat-sys-surface));
+  }
+  .vacio {
+    color: var(--mat-sys-on-surface-variant);
+    font-size: 0.85rem;
+  }
+  select,
+  input:not(.color) {
+    height: 2.1rem;
+    padding: 0 0.4rem;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.35rem;
+    background: var(--mat-sys-surface);
+    color: var(--mat-sys-on-surface);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  input[type='number'] {
+    width: 7rem;
+  }
+  .color {
+    width: 2.4rem;
+    height: 2.1rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .y {
+    font-size: 0.85rem;
+  }
+}

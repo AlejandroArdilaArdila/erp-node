@@ -1,0 +1,333 @@
+<h2 mat-dialog-title>Diccionario de datos</h2>
+<mat-dialog-content>
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  <div class="cuerpo">
+    <section class="lista">
+      <div class="contenedor-grilla" [class.cargando]="cargando()">
+        <ejs-grid
+          erpVistaGrilla="generador-diccionario"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          height="100%"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 100 }"
+          gridLines="Both"
+          [enableHover]="true"
+          [urlFila]="sinVentana"
+          (clicFila)="abrirFila($event)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="false"
+              [ocupado]="cargando()"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            >
+              <erp-barra-filtros-rapidos
+                class="en-barra"
+                [filtros]="filtros"
+                [opciones]="rapidas"
+              />
+            </erp-barra-grilla>
+          </ng-template>
+          <e-columns>
+            <e-column field="nombre" headerText="Tabla" width="210" clipMode="EllipsisWithTooltip">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="aliasTexto"
+              headerText="Nombre"
+              width="190"
+              clipMode="EllipsisWithTooltip"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="aliasTexto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="enDiccionario" headerText="Registrada" width="115">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="enDiccionario"
+                  tipo="lista"
+                  [opciones]="siNo"
+                  [filtros]="filtros"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="visibleTexto" headerText="Visible" width="100">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="visibleTexto"
+                  tipo="lista"
+                  [opciones]="siNo"
+                  [filtros]="filtros"
+                />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+      </div>
+    </section>
+
+    <section class="detalle">
+      @if (cargandoTabla()) {
+        <mat-progress-bar mode="indeterminate" />
+      }
+      @if (elegida(); as tabla) {
+        <header class="titulo">
+          <mat-icon>table_chart</mat-icon>
+          <strong>{{ tabla }}</strong>
+          @if (alias) {
+            <span class="alias">· {{ alias }}</span>
+          }
+          @if (!visible) {
+            <span class="oculta" matTooltip="No se ve en el generador ni en la IA"
+              ><mat-icon>visibility_off</mat-icon> Oculta</span
+            >
+          }
+          @if (!puedeEditar()) {
+            <span class="solo-lectura"
+              ><mat-icon>lock</mat-icon> Solo lectura: lo cambia un administrador</span
+            >
+          }
+        </header>
+        <div class="contenedor-grilla">
+          <ejs-grid
+            erpVistaGrilla="generador-diccionario-campos"
+            #vistaCampos="vistaGrilla"
+            [dataSource]="filasCampos()"
+            locale="es"
+            height="100%"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowPaging]="true"
+            [pageSettings]="{ pageSize: 100 }"
+            [allowSelection]="false"
+            [allowKeyboard]="false"
+            gridLines="Both"
+            [enableHover]="true"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaCampos"
+                [filtrosActivos]="filtrosCampos.filtros().size"
+                [exportable]="false"
+                [ocupado]="cargandoTabla()"
+                (recargar)="abrir(tabla)"
+                (quitarFiltros)="filtrosCampos.limpiar()"
+              >
+                <erp-barra-filtros-rapidos
+                  class="en-barra"
+                  [filtros]="filtrosCampos"
+                  [opciones]="rapidasCampos"
+                />
+              </erp-barra-grilla>
+            </ng-template>
+            <e-columns>
+              <e-column field="nombre" headerText="Columna" width="190">
+                <ng-template #template let-c>
+                  <span class="columna" [class.oculto]="!c.visible">
+                    <span class="nombre">
+                      @if (c.pk) {
+                        <mat-icon class="pk" matTooltip="Clave primaria">key</mat-icon>
+                      }
+                      {{ c.nombre }}
+                    </span>
+                    <span class="tipo">{{ c.tipo }}</span>
+                  </span>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtrosCampos" />
+                </ng-template>
+              </e-column>
+              <e-column field="alias" headerText="Nombre para mostrar" width="190">
+                <ng-template #template let-c>
+                  <input
+                    class="celda"
+                    maxlength="255"
+                    [placeholder]="c.nombre"
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.alias"
+                    (ngModelChange)="cambiarCampo(c, 'alias', $event)"
+                    [attr.aria-label]="'Nombre para mostrar de ' + c.nombre"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="alias" tipo="texto" [filtros]="filtrosCampos" />
+                </ng-template>
+              </e-column>
+              <e-column field="descripcion" headerText="Descripción" width="240">
+                <ng-template #template let-c>
+                  <input
+                    class="celda"
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.descripcion"
+                    (ngModelChange)="cambiarCampo(c, 'descripcion', $event)"
+                    [matTooltip]="c.descripcion"
+                    [attr.aria-label]="'Descripción de ' + c.nombre"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="descripcion" tipo="texto" [filtros]="filtrosCampos" />
+                </ng-template>
+              </e-column>
+              <e-column field="formatoTexto" headerText="Formato" width="160">
+                <ng-template #template let-c>
+                  <select
+                    class="celda"
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.formato"
+                    (ngModelChange)="cambiarCampo(c, 'formato', $event)"
+                    [attr.aria-label]="'Formato de ' + c.nombre"
+                  >
+                    @for (f of formatos; track f.valor) {
+                      <option [value]="f.valor">{{ f.texto }}</option>
+                    }
+                  </select>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="formatoTexto"
+                    tipo="lista"
+                    [opciones]="formatosFiltro"
+                    [filtros]="filtrosCampos"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="fijaTexto" headerText="Fija" width="120">
+                <ng-template #template let-c>
+                  <select
+                    class="celda"
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.fija"
+                    (ngModelChange)="cambiarCampo(c, 'fija', $event)"
+                    [attr.aria-label]="'Columna fija ' + c.nombre"
+                  >
+                    @for (f of fijas; track f.valor) {
+                      <option [value]="f.valor">{{ f.texto }}</option>
+                    }
+                  </select>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="fijaTexto"
+                    tipo="lista"
+                    [opciones]="fijasFiltro"
+                    [filtros]="filtrosCampos"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="ancho"
+                headerText="Ancho"
+                width="95"
+                textAlign="Right"
+                headerTextAlign="Left"
+              >
+                <ng-template #headerTemplate>
+                  <span matTooltip="Ancho en % (0 = automático)">Ancho</span>
+                </ng-template>
+                <ng-template #template let-c>
+                  <input
+                    class="celda numero"
+                    type="number"
+                    min="0"
+                    max="100"
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.ancho"
+                    (ngModelChange)="cambiarCampo(c, 'ancho', +$event)"
+                    [attr.aria-label]="'Ancho de ' + c.nombre"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="ancho" tipo="numero" [filtros]="filtrosCampos" />
+                </ng-template>
+              </e-column>
+              <e-column field="visibleTexto" headerText="Visible" width="100" textAlign="Center">
+                <ng-template #template let-c>
+                  <mat-checkbox
+                    [disabled]="!puedeEditar()"
+                    [ngModel]="c.visible"
+                    (ngModelChange)="cambiarCampo(c, 'visible', $event)"
+                    [attr.aria-label]="'Visible ' + c.nombre"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="visibleTexto"
+                    tipo="lista"
+                    [opciones]="siNo"
+                    [filtros]="filtrosCampos"
+                  />
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+        </div>
+      } @else if (!cargandoTabla()) {
+        <p class="vacio">
+          <mat-icon>menu_book</mat-icon>
+          Elija una tabla a la izquierda para ver y cambiar el nombre y la descripción de sus
+          columnas.
+        </p>
+      }
+    </section>
+  </div>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @if (modificada()) {
+    <span class="pendiente">Cambios sin guardar</span>
+  }
+  @if (puedeEditar()) {
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="!elegida() || cargandoTabla() || completando()"
+      matTooltip="Propone nombres y descripciones para la tabla y sus columnas vacías"
+      (click)="completarConIa()"
+    >
+      <mat-icon>auto_awesome</mat-icon>
+      {{ completando() ? 'Consultando a la IA…' : 'Completar con IA' }}
+    </button>
+  }
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="!elegida() || cargandoTabla()"
+    (click)="datosTabla()"
+  >
+    <mat-icon>edit_note</mat-icon> Datos de la tabla
+  </button>
+  <button mat-button type="button" mat-dialog-close>Cerrar</button>
+  @if (puedeEditar()) {
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="!elegida() || !modificada() || guardando()"
+      (click)="guardar()"
+    >
+      <mat-icon>save</mat-icon> Guardar
+    </button>
+  }
+</mat-dialog-actions>

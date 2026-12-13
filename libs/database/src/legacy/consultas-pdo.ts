@@ -8,6 +8,37 @@ import { LEGACY_DB_POOL } from './legacy-db.js';
  *  - enteros y flotantes → number (BIGINT fuera de rango seguro → string)
  *  - DECIMAL, fechas, JSON, TEXT → string (PDO no interpreta JSON)
  */
+/** Tipo de una columna de un resultado, como lo informa Dolibarr (columnas_tipo). */
+export type TipoColumnaSql = 'int' | 'decimal' | 'date' | 'datetime' | 'time' | 'string';
+
+/** Código de tipo de MySQL (FieldPacket.type) → TipoColumnaSql. */
+export function tipoDeCampo(codigo: number | undefined): TipoColumnaSql {
+  switch (codigo) {
+    case 1: // TINY
+    case 2: // SHORT
+    case 3: // LONG
+    case 8: // LONGLONG
+    case 9: // INT24
+    case 13: // YEAR
+      return 'int';
+    case 0: // DECIMAL
+    case 4: // FLOAT
+    case 5: // DOUBLE
+    case 246: // NEWDECIMAL
+      return 'decimal';
+    case 10: // DATE
+    case 14: // NEWDATE
+      return 'date';
+    case 7: // TIMESTAMP
+    case 12: // DATETIME
+      return 'datetime';
+    case 11: // TIME
+      return 'time';
+    default:
+      return 'string';
+  }
+}
+
 export const typeCastComoPdo: TypeCast = (campo, siguiente) => {
   switch (campo.type) {
     case 'JSON':
@@ -174,9 +205,12 @@ export class ConsultasPdoLegado {
     trabajo: (consulta: {
       filas: (sql: string) => Promise<Array<Record<string, unknown>>>;
       columnas: (sql: string) => Promise<string[]>;
-      filasYColumnas: (
-        sql: string,
-      ) => Promise<{ filas: Array<Record<string, unknown>>; columnas: string[] }>;
+      filasYColumnas: (sql: string) => Promise<{
+        filas: Array<Record<string, unknown>>;
+        columnas: string[];
+        /** Tipo de cada columna, paralelo a `columnas` (ver tipoDeCampo). */
+        tipos: TipoColumnaSql[];
+      }>;
     }) => Promise<T>,
     limiteMs = 15_000,
   ): Promise<T> {
@@ -202,6 +236,7 @@ export class ConsultasPdoLegado {
             return {
               filas: filas as Array<Record<string, unknown>>,
               columnas: (campos ?? []).map((c) => c.name),
+              tipos: (campos ?? []).map((c) => tipoDeCampo(c.type)),
             };
           },
         });

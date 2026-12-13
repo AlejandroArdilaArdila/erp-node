@@ -1,0 +1,44 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+mat-dialog-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+  min-height: 0;
+}
+.contenedor-grilla {
+  flex: 1;
+  min-height: 24rem;
+  width: 100%;
+}
+.contenedor-grilla.cargando {
+  opacity: 0.6;
+}
+.ayuda {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.tipo {
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  border-radius: 0.6rem;
+  background: var(--mat-sys-surface-container-highest);
+}
+.tipo.sql,
+.tipo.procedimiento {
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+.eliminar {
+  --mat-icon-button-state-layer-size: 32px;
+  padding: 4px;
+}
+.error {
+  display: flex;
+  gap: 0.4rem;
+  color: var(--mat-sys-error);
+}

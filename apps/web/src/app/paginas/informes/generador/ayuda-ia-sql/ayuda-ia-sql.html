@@ -1,0 +1,53 @@
+<h2 mat-dialog-title class="titulo"><mat-icon>smart_toy</mat-icon> Ayuda IA</h2>
+<mat-dialog-content>
+  <mat-form-field class="pedido" subscriptSizing="dynamic">
+    <mat-label>¿Qué necesita que haga la consulta?</mat-label>
+    <textarea
+      matInput
+      rows="3"
+      maxlength="2000"
+      cdkFocusInitial
+      placeholder="Ej.: ventas por vendedor del mes pasado, con el total y la cantidad de facturas"
+      [ngModel]="pedido()"
+      (ngModelChange)="pedido.set($event)"
+      (keydown.control.enter)="generar()"
+    ></textarea>
+  </mat-form-field>
+  <div class="acciones">
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="!pedido().trim() || generando()"
+      (click)="generar()"
+    >
+      <mat-icon>auto_awesome</mat-icon> {{ generando() ? 'Generando…' : 'Generar SQL' }}
+    </button>
+    <span class="tenue">Ctrl+Enter</span>
+  </div>
+  @if (generando()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  @if (resultado(); as r) {
+    @if (r.explicacion) {
+      <p class="explicacion"><mat-icon>lightbulb</mat-icon> {{ r.explicacion }}</p>
+    }
+    <pre class="sql">{{ r.sql }}</pre>
+    @if (r.errorVistaPrevia) {
+      <p class="error"><mat-icon>warning</mat-icon> {{ r.errorVistaPrevia }}</p>
+    }
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancelar</button>
+  @if (datos.hayActual) {
+    <button mat-stroked-button type="button" [disabled]="!resultado()" (click)="usar('insertar')">
+      <mat-icon>input</mat-icon> Insertar en el cursor
+    </button>
+  }
+  <button mat-flat-button type="button" [disabled]="!resultado()" (click)="usar('reemplazar')">
+    <mat-icon>check</mat-icon> {{ datos.hayActual ? 'Reemplazar el SQL' : 'Usar' }}
+  </button>
+</mat-dialog-actions>

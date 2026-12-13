@@ -1,6 +1,18 @@
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ConsultasDinamicasRepositorio } from './consultas-dinamicas.repositorio.js';
 import { ConsultasDinamicasService } from './consultas-dinamicas.service.js';
+import { GeneradorInformesRepositorio } from './generador/generador-informes.repositorio.js';
+import { CorreoInformeService } from './generador/correo-informe.service.js';
+import { ReporteIaRepositorio } from './generador/reporte-ia/reporte-ia.repositorio.js';
+import { ReporteIaService } from './generador/reporte-ia/reporte-ia.service.js';
+import { FormatoPdfInformesService } from './generador/formato-pdf/formato-pdf.service.js';
+import { GeneradorInformesService } from './generador/generador-informes.service.js';
+import { ConsultaIaRepositorio } from './generador/consulta-ia.repositorio.js';
+import { ClienteModeloIa, ConsultaIaService } from './generador/consulta-ia.service.js';
+import { DiccionarioDatosRepositorio } from './generador/diccionario-datos.repositorio.js';
+import { DiccionarioDatosService } from './generador/diccionario-datos.service.js';
+import { MenusInformesRepositorio } from './generador/menus-informes.repositorio.js';
+import { MenusInformesService } from './generador/menus-informes.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { TiempoRealModule } from '@erp/domain/tiempo-real';
@@ -57,6 +69,19 @@ import { PdfInformesService } from './pdf/pdf-informes.service.js';
     DashboardsService,
     ConsultasDinamicasRepositorio,
     ConsultasDinamicasService,
+    GeneradorInformesRepositorio,
+    GeneradorInformesService,
+    FormatoPdfInformesService,
+    CorreoInformeService,
+    ReporteIaService,
+    ReporteIaRepositorio,
+    DiccionarioDatosRepositorio,
+    DiccionarioDatosService,
+    MenusInformesRepositorio,
+    MenusInformesService,
+    ConsultaIaRepositorio,
+    ClienteModeloIa,
+    ConsultaIaService,
     TableroRepositorio,
     TableroService,
     NotificacionesRepositorio,
@@ -100,6 +125,13 @@ import { PdfInformesService } from './pdf/pdf-informes.service.js';
   exports: [
     DashboardsService,
     ConsultasDinamicasService,
+    GeneradorInformesService,
+    FormatoPdfInformesService,
+    CorreoInformeService,
+    ReporteIaService,
+    DiccionarioDatosService,
+    MenusInformesService,
+    ConsultaIaService,
     TableroService,
     NotificacionesService,
     ResumenVentasService,

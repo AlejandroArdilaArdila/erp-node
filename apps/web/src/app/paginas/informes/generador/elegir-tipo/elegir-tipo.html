@@ -1,0 +1,37 @@
+<h2 mat-dialog-title class="titulo"><mat-icon>info</mat-icon> Detecté que es una consulta…</h2>
+<mat-dialog-content>
+  <p>
+    {{ datos.origen === 'ia' ? 'Según el SQL generado' : 'Según el SQL' }}, el tipo más apropiado
+    sería:
+  </p>
+  <div class="detectado">
+    @if (datos.deteccion.tipo === 'dinamica') {
+      <mat-icon>view_column</mat-icon>
+      <span
+        ><strong>Dinámica</strong> — un solo SELECT, se puede armar con el constructor visual</span
+      >
+    } @else {
+      <mat-icon>code</mat-icon>
+      <span
+        ><strong>SQL</strong> — el constructor no puede armarla tal cual:
+        {{ datos.deteccion.motivo }}</span
+      >
+    }
+  </div>
+  @for (a of datos.deteccion.avisos; track a) {
+    <p class="aviso"><mat-icon>warning</mat-icon> {{ a }}</p>
+  }
+  <p class="tenue">Si quiere, puede cambiarlo antes de cargar:</p>
+  <mat-radio-group class="opciones" [(ngModel)]="tipo" aria-label="Tipo de consulta">
+    <mat-radio-button value="dinamica" [disabled]="!datos.deteccion.payload">
+      Dinámica (constructor)
+    </mat-radio-button>
+    <mat-radio-button value="sql">SQL</mat-radio-button>
+  </mat-radio-group>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancelar</button>
+  <button mat-flat-button type="button" cdkFocusInitial (click)="cargar()">
+    <mat-icon>download</mat-icon> Cargar
+  </button>
+</mat-dialog-actions>

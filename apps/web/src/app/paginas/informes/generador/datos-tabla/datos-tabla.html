@@ -1,0 +1,48 @@
+<h2 mat-dialog-title class="titulo"><mat-icon>table_chart</mat-icon> {{ datos.tabla }}</h2>
+<mat-dialog-content>
+  @if (!datos.editable) {
+    <p class="solo-lectura"><mat-icon>lock</mat-icon> Solo lectura: lo cambia un administrador</p>
+  }
+  <form class="campos" (ngSubmit)="aceptar()">
+    <fieldset [disabled]="!datos.editable">
+      <mat-form-field>
+        <mat-label>Nombre para mostrar</mat-label>
+        <input
+          matInput
+          name="alias"
+          maxlength="255"
+          cdkFocusInitial
+          [placeholder]="datos.tabla"
+          [(ngModel)]="alias"
+        />
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>Descripción</mat-label>
+        <textarea matInput name="descripcion" rows="3" [(ngModel)]="descripcion"></textarea>
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>Palabras clave para la IA</mat-label>
+        <input
+          matInput
+          name="palabrasClaveIa"
+          placeholder="ventas, facturas, clientes…"
+          [(ngModel)]="palabrasClaveIa"
+        />
+        <mat-hint>Ayudan a la Consulta Inteligente a elegir esta tabla.</mat-hint>
+      </mat-form-field>
+      <mat-checkbox name="visible" [(ngModel)]="visible"
+        >Visible en el generador y la IA</mat-checkbox
+      >
+    </fieldset>
+  </form>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>
+    {{ datos.editable ? 'Cancelar' : 'Cerrar' }}
+  </button>
+  @if (datos.editable) {
+    <button mat-flat-button type="button" (click)="aceptar()">
+      <mat-icon>check</mat-icon> Aceptar
+    </button>
+  }
+</mat-dialog-actions>

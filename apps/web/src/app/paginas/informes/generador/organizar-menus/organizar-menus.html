@@ -1,0 +1,178 @@
+<h2 mat-dialog-title>Organizar menús</h2>
+<mat-dialog-content>
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  <div class="cuerpo">
+    <aside class="carpetas">
+      <header>
+        <strong>Carpetas del menú Informes</strong>
+        @if (gestor()) {
+          <button mat-icon-button type="button" matTooltip="Nueva carpeta" (click)="nueva()">
+            <mat-icon>create_new_folder</mat-icon>
+          </button>
+        }
+      </header>
+      @if (editando() !== null) {
+        <form class="editor" (ngSubmit)="guardarCarpeta()">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>Nombre</mat-label>
+            <input matInput name="nombre" required maxlength="255" [(ngModel)]="nombreCarpeta" />
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>Ícono del menú (Font Awesome)</mat-label>
+            <input matInput name="icono" placeholder="fa-folder-open" [(ngModel)]="iconoCarpeta" />
+          </mat-form-field>
+          <div class="acciones">
+            <button mat-button type="button" (click)="editando.set(null)">Cancelar</button>
+            <button mat-flat-button type="submit" [disabled]="!nombreCarpeta.trim() || ocupado()">
+              Guardar
+            </button>
+          </div>
+        </form>
+      }
+      <ul>
+        @for (c of carpetas(); track c.id) {
+          <li>
+            <button type="button" class="carpeta" (click)="verCarpeta(c)">
+              <mat-icon>{{
+                c.fija ? 'folder_special' : c.predeterminado ? 'star' : 'folder'
+              }}</mat-icon>
+              <span class="nombre">{{ c.nombre }}</span>
+              <span class="cuenta">{{ c.consultas }}</span>
+            </button>
+            @if (gestor() && !c.fija) {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini"
+                matTooltip="Renombrar"
+                (click)="editar(c)"
+              >
+                <mat-icon>edit</mat-icon>
+              </button>
+              @if (!c.predeterminado) {
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="mini"
+                  [matTooltip]="c.consultas ? 'Tiene consultas: muévalas primero' : 'Eliminar'"
+                  [disabled]="c.consultas > 0 || ocupado()"
+                  (click)="eliminar(c)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              }
+            }
+          </li>
+        }
+      </ul>
+      <p class="nota">
+        <mat-icon>info</mat-icon> Las carpetas fijas son del módulo: se les pueden colgar consultas,
+        pero no se renombran ni se eliminan.
+      </p>
+    </aside>
+
+    <section class="lista">
+      <erp-barra-filtros-rapidos [filtros]="filtros" [opciones]="rapidas" />
+      <div class="contenedor-grilla" [class.cargando]="cargando() || ocupado()">
+        <ejs-grid
+          erpVistaGrilla="generador-menus"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          height="100%"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 50 }"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="false"
+              [ocupado]="cargando()"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column
+              field="nombre"
+              headerText="Consulta"
+              width="260"
+              clipMode="EllipsisWithTooltip"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="menuNombre" headerText="Nombre en el menú" width="260">
+              <ng-template #template let-f>
+                @if (f.grupo === -1) {
+                  <span class="apagado">—</span>
+                } @else {
+                  <input
+                    class="celda"
+                    maxlength="255"
+                    [disabled]="!puedeMover(f) || ocupado()"
+                    [value]="f.menuNombre"
+                    (keydown.enter)="$any($event.target).blur()"
+                    (blur)="renombrarEnMenu(f, $any($event.target).value)"
+                    [attr.aria-label]="'Nombre en el menú de ' + f.nombre"
+                  />
+                }
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="menuNombre" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="carpetaTexto" headerText="Carpeta" width="240">
+              <ng-template #template let-f>
+                <select
+                  class="celda"
+                  [disabled]="!puedeMover(f) || ocupado()"
+                  [value]="f.grupo"
+                  (change)="mover(f, +$any($event.target).value)"
+                  [attr.aria-label]="'Carpeta de ' + f.nombre"
+                >
+                  @for (d of destinos(); track d.valor) {
+                    <option [value]="d.valor" [selected]="d.valor === f.grupo">
+                      {{ d.texto }}
+                    </option>
+                  }
+                </select>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="carpeta"
+                  tipo="lista"
+                  [opciones]="opcionesCarpeta()"
+                  [filtros]="filtros"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="autorTexto" headerText="Autor" width="130">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="autorTexto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+      </div>
+    </section>
+  </div>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <span class="pie">Los cambios se ven en el menú al recargar la página.</span>
+  <button mat-button type="button" mat-dialog-close>Cerrar</button>
+</mat-dialog-actions>

@@ -70,60 +70,64 @@ const corta = (s: string | null) =>
   },
   template: `
     <div class="contenido">
-    @switch (tipo()) {
-      @case ('fecha') {
-        <div class="fecha">
-          <input #rango [attr.aria-label]="'Filtrar ' + campo() + ' por fechas'" />
-          @if (filtroFecha(); as f) {
-            <span class="lineas" aria-hidden="true" (click)="abrirCalendario()">
-              <span><b>De</b> <em class="desde">{{ f.desde ? corta(f.desde) : '—' }}</em></span>
-              <span><b>A</b> <em class="hasta">{{ f.hasta ? corta(f.hasta) : '—' }}</em></span>
-            </span>
-          }
-        </div>
-      }
-      @case ('lista') {
-        <button type="button" class="lista" [matMenuTriggerFor]="menuLista">
-          <span [class.vacio]="!filtroLista()">{{ resumenLista() }}</span>
-          <mat-icon>arrow_drop_down</mat-icon>
-        </button>
-        <mat-menu #menuLista="matMenu" class="menu-filtro">
-          @for (o of opciones(); track o.valor) {
-            <div
-              mat-menu-item
-              role="menuitemcheckbox"
-              [attr.aria-checked]="marcado(o.valor)"
-              (click)="$event.stopPropagation(); alternar(o.valor)"
-            >
-              <mat-checkbox [checked]="marcado(o.valor)" (click)="$event.preventDefault()">
-                {{ o.texto }}
-              </mat-checkbox>
-            </div>
-          }
-        </mat-menu>
-      }
-      @default {
-        <input
-          #caja
-          class="caja"
-          [type]="tipo() === 'numero' ? 'number' : 'text'"
-          [value]="entrada()"
-          (input)="entrada.set(caja.value); escribir()"
-          [attr.aria-label]="'Filtrar ' + campo()"
-        />
-        @if (operador() === 'entre') {
-          <span class="y">y</span>
+      @switch (tipo()) {
+        @case ('fecha') {
+          <div class="fecha">
+            <input #rango [attr.aria-label]="'Filtrar ' + campo() + ' por fechas'" />
+            @if (filtroFecha(); as f) {
+              <span class="lineas" aria-hidden="true" (click)="abrirCalendario()">
+                <span
+                  ><b>De</b> <em class="desde">{{ f.desde ? corta(f.desde) : '—' }}</em></span
+                >
+                <span
+                  ><b>A</b> <em class="hasta">{{ f.hasta ? corta(f.hasta) : '—' }}</em></span
+                >
+              </span>
+            }
+          </div>
+        }
+        @case ('lista') {
+          <button type="button" class="lista" [matMenuTriggerFor]="menuLista">
+            <span [class.vacio]="!filtroLista()">{{ resumenLista() }}</span>
+            <mat-icon>arrow_drop_down</mat-icon>
+          </button>
+          <mat-menu #menuLista="matMenu" class="menu-filtro">
+            @for (o of opciones(); track o.valor) {
+              <div
+                mat-menu-item
+                role="menuitemcheckbox"
+                [attr.aria-checked]="marcado(o.valor)"
+                (click)="$event.stopPropagation(); alternar(o.valor)"
+              >
+                <mat-checkbox [checked]="marcado(o.valor)" (click)="$event.preventDefault()">
+                  {{ o.texto }}
+                </mat-checkbox>
+              </div>
+            }
+          </mat-menu>
+        }
+        @default {
           <input
-            #hastaCaja
+            #caja
             class="caja"
-            type="number"
-            [value]="entradaHasta()"
-            (input)="entradaHasta.set(hastaCaja.value); escribir()"
-            aria-label="Hasta"
+            [type]="tipo() === 'numero' ? 'number' : 'text'"
+            [value]="entrada()"
+            (input)="entrada.set(caja.value); escribir()"
+            [attr.aria-label]="'Filtrar ' + campo()"
           />
+          @if (operador() === 'entre') {
+            <span class="y">y</span>
+            <input
+              #hastaCaja
+              class="caja"
+              type="number"
+              [value]="entradaHasta()"
+              (input)="entradaHasta.set(hastaCaja.value); escribir()"
+              aria-label="Hasta"
+            />
+          }
         }
       }
-    }
     </div>
     <div class="iconos">
       @if (tipo() === 'texto' || tipo() === 'numero') {
@@ -391,6 +395,7 @@ export class FiltroColumnaComponente implements AfterViewInit {
   readonly operadorInicial = input<OperadorFiltro | null>(null);
 
   private readonly rango = viewChild<ElementRef<HTMLInputElement>>('rango');
+  private readonly caja = viewChild<ElementRef<HTMLInputElement>>('caja');
   private calendario: DateRangePicker | null = null;
 
   protected readonly corta = corta;
@@ -499,6 +504,8 @@ export class FiltroColumnaComponente implements AfterViewInit {
   }
 
   private aplicar(): void {
+    const caja = this.caja()?.nativeElement;
+    if (caja && document.activeElement === caja) this.mantenerFoco(caja);
     const op = this.operador();
     const valor = this.entrada();
     if (this.tipo() === 'numero') {
@@ -508,6 +515,29 @@ export class FiltroColumnaComponente implements AfterViewInit {
       this.poner(Number.isFinite(n) ? { tipo: 'numero', operador: op, valor: n, hasta: h } : null);
     } else {
       this.poner(valor.trim() ? { tipo: 'texto', operador: op, valor } : null);
+    }
+  }
+
+  /**
+   * Al filtrar, la grilla se vuelve a dibujar y a veces se lleva el foco (p. ej. dentro de un
+   * diálogo). Si se lo llevó a ella misma o al vacío, vuelve a la caja con el cursor donde estaba,
+   * para seguir escribiendo. Si el usuario fue a otro control, no se toca.
+   */
+  private mantenerFoco(caja: HTMLInputElement): void {
+    const inicio = caja.selectionStart;
+    const fin = caja.selectionEnd;
+    const grilla = caja.closest('.e-grid');
+    const robado = (a: Element | null) =>
+      !a ||
+      a === document.body ||
+      (!!grilla && grilla.contains(a) && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(a.tagName));
+    for (const ms of [0, 60, 200]) {
+      setTimeout(() => {
+        if (!caja.isConnected || document.activeElement === caja) return;
+        if (!robado(document.activeElement)) return;
+        caja.focus({ preventScroll: true });
+        if (inicio !== null && fin !== null) caja.setSelectionRange(inicio, fin);
+      }, ms);
     }
   }
 
