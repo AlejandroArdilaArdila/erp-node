@@ -14,7 +14,12 @@ const color = z.string().trim().toLowerCase().regex(HEX, 'Color inválido (forma
 const opcional = color.nullish().transform((v) => v ?? null);
 
 /** Listados que tienen indicadores (KPI) encima de la grilla. */
-export const LISTADOS_CON_KPI = ['facturas-proveedor', 'facturas-venta', 'ordenes-compra'] as const;
+export const LISTADOS_CON_KPI = [
+  'facturas-proveedor',
+  'facturas-venta',
+  'ordenes-compra',
+  'pedidos',
+] as const;
 const umbral = z
   .number({ message: 'Umbral inválido.' })
   .min(-100, 'Umbral inválido.')

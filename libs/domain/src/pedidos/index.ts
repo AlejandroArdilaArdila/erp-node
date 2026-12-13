@@ -12,6 +12,7 @@ export {
   type LineaPedido,
   type PedidoDetalle,
   type PedidoFila,
+  type ResumenPedidos,
 } from './pedidos-web.repositorio.js';
 export { PedidosWebService, type TienePermisoPedido } from './pedidos-web.service.js';
 export {

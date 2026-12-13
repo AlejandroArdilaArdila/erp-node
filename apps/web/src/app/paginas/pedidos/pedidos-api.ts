@@ -28,6 +28,22 @@ export const CODIGO_ESTADO_PEDIDO: Record<EstadoPedido, string> = {
 export const textoEstadoPedido = (estado: EstadoPedido, facturado: boolean): string =>
   ESTADOS_PEDIDO[estado] + (facturado ? ' · Facturado' : '');
 
+/** Indicadores (KPI) del listado (`POST …/consulta/resumen`). Montos: texto decimal. */
+export interface ResumenPedidos {
+  pedidos: number;
+  borradores: number;
+  anulados: number;
+  /** Validados, en proceso y entregados. */
+  total: string;
+  porEntregar: number;
+  montoPorEntregar: string;
+  /** Por entregar con la entrega prevista antes de hoy. */
+  atrasados: number;
+  montoAtrasado: string;
+  porFacturar: number;
+  montoPorFacturar: string;
+}
+
 /** Fila de `POST /api/web/pedidos/consulta`. Montos: texto decimal. */
 export interface PedidoFila {
   id: number;
@@ -253,6 +269,10 @@ export class PedidosApi {
         c,
       ),
     );
+  }
+
+  resumen(c: ConsultaServidor): Promise<ResumenPedidos> {
+    return firstValueFrom(this.http.post<ResumenPedidos>(`${BASE}/consulta/resumen`, c));
   }
 
   opciones(): Promise<OpcionesPedido> {

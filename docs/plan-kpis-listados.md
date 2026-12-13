@@ -26,4 +26,4 @@ Cada etapa: comando de resumen con pruebas, controlador, KPIs en la pantalla con
 `erp-indicadores-listado` + `ResumenListado`, `[indicadores]` en la barra, clave nueva en la lista
 de Apariencia; captura en el banco; publicar.
 
-Avance: K1 publicada (08ae42b). K2 publicada. K3 en curso.
+Avance: K1 publicada (08ae42b). K2 publicada. K3 publicada; sigue K4.

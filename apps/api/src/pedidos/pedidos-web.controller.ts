@@ -67,6 +67,15 @@ export class PedidosWebController {
     return this.pedidos.consultar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de pedidos con los filtros de la grilla',
+  })
+  async resumen(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pedidos.resumen(actor, cuerpo, await this.tiene(actor));
+  }
+
   @Get('opciones')
   @ApiOperation({
     summary: 'Listas del formulario: condiciones, modos, tiempos de entrega, orígenes y extras',

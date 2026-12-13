@@ -67,6 +67,38 @@ export const CAMPOS_PEDIDO = {
 } satisfies Record<string, CampoGrilla>;
 export type CampoPedido = keyof typeof CAMPOS_PEDIDO;
 
+/** Indicadores (KPI) del listado de pedidos. Montos: texto decimal. */
+export interface ResumenPedidos {
+  pedidos: number;
+  borradores: number;
+  anulados: number;
+  /** Total de los validados, en proceso y entregados. */
+  total: string;
+  /** Validados o en proceso. */
+  porEntregar: number;
+  montoPorEntregar: string;
+  /** Por entregar con la entrega prevista antes de hoy. */
+  atrasados: number;
+  montoAtrasado: string;
+  /** Validados a entregados sin facturar. */
+  porFacturar: number;
+  montoPorFacturar: string;
+}
+
+/** Fila cruda del resumen (MySQL devuelve conteos y montos como texto o número). */
+interface FilaResumenPedidos {
+  pedidos?: unknown;
+  borradores?: unknown;
+  anulados?: unknown;
+  total?: unknown;
+  por_entregar?: unknown;
+  monto_por_entregar?: unknown;
+  atrasados?: unknown;
+  monto_atrasado?: unknown;
+  por_facturar?: unknown;
+  monto_por_facturar?: unknown;
+}
+
 export interface PedidoFila {
   id: number;
   ref: string;
@@ -228,6 +260,48 @@ export class PedidosWebRepositorio {
       sinIva: monto(conteo[0]?.sin_iva),
       conIva: monto(conteo[0]?.con_iva),
       filas: filas.map(aFila),
+    };
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): cuántos
+   * pedidos, borradores y anulados; el total de los que siguen en firme (validados a entregados);
+   * los que faltan por entregar y cuántos de esos tienen la entrega prevista antes de `hoy`; y lo
+   * que falta facturar (validados a entregados sin marcar como facturados).
+   */
+  async resumen(
+    c: ConsultaGrilla<CampoPedido>,
+    entity: number,
+    comercial: number | null,
+    hoy: string,
+  ): Promise<ResumenPedidos> {
+    const where = sql`${this.alcance(entity, comercial)} AND ${condicionesGrilla(CAMPOS_PEDIDO, c.filtros)}`;
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS pedidos,
+                 COALESCE(SUM(c.fk_statut = 0), 0) AS borradores,
+                 COALESCE(SUM(c.fk_statut = -1), 0) AS anulados,
+                 CAST(COALESCE(SUM(CASE WHEN c.fk_statut IN (1, 2, 3) THEN c.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS total,
+                 COALESCE(SUM(c.fk_statut IN (1, 2)), 0) AS por_entregar,
+                 CAST(COALESCE(SUM(CASE WHEN c.fk_statut IN (1, 2) THEN c.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_por_entregar,
+                 COALESCE(SUM(c.fk_statut IN (1, 2) AND c.date_livraison IS NOT NULL AND DATE(c.date_livraison) < ${hoy}), 0) AS atrasados,
+                 CAST(COALESCE(SUM(CASE WHEN c.fk_statut IN (1, 2) AND c.date_livraison IS NOT NULL AND DATE(c.date_livraison) < ${hoy}
+                   THEN c.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_atrasado,
+                 COALESCE(SUM(c.fk_statut IN (1, 2, 3) AND c.facture = 0), 0) AS por_facturar,
+                 CAST(COALESCE(SUM(CASE WHEN c.fk_statut IN (1, 2, 3) AND c.facture = 0 THEN c.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_por_facturar
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    const f = (r ?? {}) as FilaResumenPedidos;
+    return {
+      pedidos: n(f.pedidos),
+      borradores: n(f.borradores),
+      anulados: n(f.anulados),
+      total: monto(f.total),
+      porEntregar: n(f.por_entregar),
+      montoPorEntregar: monto(f.monto_por_entregar),
+      atrasados: n(f.atrasados),
+      montoAtrasado: monto(f.monto_atrasado),
+      porFacturar: n(f.por_facturar),
+      montoPorFacturar: monto(f.monto_por_facturar),
     };
   }
 

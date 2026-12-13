@@ -42,8 +42,12 @@ import {
   ORDENABLES_PEDIDO,
   type PedidoFila,
   PedidosApi,
+  type ResumenPedidos,
   textoEstadoPedido,
 } from './pedidos-api';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { conteo, formatoMiles } from '../../nucleo/conteo';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { Conteo } from '../../nucleo/conteo';
@@ -81,6 +85,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     Atajo,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     ClicFila,
     FichaPedido,
     FiltroColumnaComponente,
@@ -101,6 +106,13 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpis.activos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
@@ -133,6 +145,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
             [vista]="vista"
+            [indicadores]="kpis.permitidos()"
             [filtrosActivos]="c.filtros.filtros().size"
             [ocupado]="c.exportando()"
             (excel)="exportar('excel')"
@@ -415,6 +428,59 @@ export class PedidosPagina {
     }),
     ORDENABLES_PEDIDO,
   );
+
+  protected readonly kpis = kpisListado<ResumenPedidos>({
+    clave: 'pedidos',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumen(q),
+  });
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.kpis.resumen.datos();
+    const vacio = '—';
+    return [
+      {
+        titulo: 'Pedidos',
+        valor: r ? formatoMiles(r.pedidos) : vacio,
+        detalle: r
+          ? [
+              conteo(r.borradores, 'borrador', 'borradores'),
+              conteo(r.anulados, 'anulado', 'anulados'),
+            ].join(' · ')
+          : undefined,
+        icono: 'inbox',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total en pedidos',
+        valor: r ? formatoPesos(r.total) : vacio,
+        detalle: 'Validados a entregados',
+        icono: 'functions',
+      },
+      {
+        titulo: 'Por entregar',
+        valor: r ? formatoPesos(r.montoPorEntregar) : vacio,
+        detalle: r ? conteo(r.porEntregar, 'pedido', 'pedidos') : undefined,
+        icono: 'local_shipping',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Entrega atrasada',
+        valor: r ? formatoPesos(r.montoAtrasado) : vacio,
+        detalle: r ? conteo(r.atrasados, 'pedido vencido', 'pedidos vencidos') : undefined,
+        icono: 'event_busy',
+        tono: 'alerta',
+      },
+      {
+        titulo: 'Por facturar',
+        valor: r ? formatoPesos(r.montoPorFacturar) : vacio,
+        detalle: r ? conteo(r.porFacturar, 'pedido', 'pedidos') : undefined,
+        icono: 'receipt_long',
+        tono: 'exito',
+      },
+    ];
+  });
 
   protected readonly puedeCrear = computed(() => this.sesion.tiene('commande.creer'));
 

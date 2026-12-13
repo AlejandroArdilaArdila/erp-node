@@ -1,11 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { formatearFecha, Reloj } from '@erp/shared';
 import {
   CAMPOS_PEDIDO,
   type PedidoDetalle,
   type PedidoFila,
   PedidosWebRepositorio,
+  type ResumenPedidos,
 } from './pedidos-web.repositorio.js';
 
 /** Pregunta si el usuario tiene un permiso de Dolibarr (`modulo.permiso`). */
@@ -22,7 +24,27 @@ export type TienePermisoPedido = (permiso: string) => boolean;
  */
 @Injectable()
 export class PedidosWebService {
-  constructor(private readonly repositorio: PedidosWebRepositorio) {}
+  constructor(
+    private readonly repositorio: PedidosWebRepositorio,
+    private readonly reloj: Reloj = new Reloj(),
+  ) {}
+
+  /**
+   * Indicadores (KPI) del listado con los mismos filtros y el mismo alcance que la grilla; la
+   * página y el orden no cuentan. "Atrasado" es contra hoy en hora local.
+   */
+  async resumen(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoPedido,
+  ): Promise<ResumenPedidos> {
+    return await this.repositorio.resumen(
+      validarConsulta(CAMPOS_PEDIDO, entrada),
+      actor.entity,
+      this.comercial(actor, tiene),
+      formatearFecha(this.reloj.ahora()),
+    );
+  }
 
   private comercial(actor: UsuarioAutenticado, tiene: TienePermisoPedido): number | null {
     return actor.admin || tiene('societe.client.voir') ? null : actor.id;

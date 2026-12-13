@@ -7,8 +7,10 @@ function crear() {
   const repo = {
     consultar: vi.fn().mockResolvedValue({ filas: [], total: 0, sinIva: '0.00', conIva: '0.00' }),
     ficha: vi.fn().mockResolvedValue(null),
+    resumen: vi.fn().mockResolvedValue({ pedidos: 0 }),
   };
-  return { s: new PedidosWebService(repo as never), repo };
+  const reloj = { ahora: () => new Date(2026, 11, 13, 23, 30) };
+  return { s: new PedidosWebService(repo as never, reloj), repo };
 }
 
 describe('PedidosWebService', () => {
@@ -20,6 +22,27 @@ describe('PedidosWebService', () => {
     expect(repo.consultar.mock.calls[1]?.slice(1)).toEqual([2, null]);
     await s.consultar({ ...USUARIO, admin: true }, {}, () => false);
     expect(repo.consultar.mock.calls[2]?.slice(1)).toEqual([2, null]);
+  });
+
+  it('resumen: mismos filtros y alcance que el listado; hoy en hora local', async () => {
+    const { s, repo } = crear();
+    const filtros = [{ campo: 'estado', operador: 'igual', valores: ['1'] }];
+    await s.resumen(USUARIO, { filtros }, () => false);
+    const [consulta, entity, comercial, hoy] = repo.resumen.mock.calls[0] as [
+      { filtros: unknown[] },
+      number,
+      number | null,
+      string,
+    ];
+    expect(consulta.filtros).toHaveLength(1);
+    expect([entity, comercial, hoy]).toEqual([2, 7, '2026-12-13']);
+    await expect(
+      s.resumen(
+        USUARIO,
+        { filtros: [{ campo: 'x; DROP', operador: 'igual', valores: ['1'] }] },
+        () => true,
+      ),
+    ).rejects.toThrow();
   });
 
   it('filtro de un campo que no existe: rechazado', async () => {
